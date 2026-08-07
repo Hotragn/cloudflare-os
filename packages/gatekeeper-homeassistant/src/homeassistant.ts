@@ -523,6 +523,19 @@ type HomeAssistantUserImplProps = {
   userObjectId: string;
 };
 
+// Percent-decodes the resource-id portion of a caller-supplied resource URL.
+//
+// `decodeURIComponent` throws `URIError` on a malformed escape -- a bare `%`, or `%zz`. The parser
+// below already takes care to report a bad URL clearly when `new URL()` rejects it; this is the
+// same courtesy for the case `new URL()` accepts and the decode does not.
+function decodeUrlSegment(segment: string, url: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new Error(`Invalid percent-encoding in Home Assistant URL "${url}".`);
+  }
+}
+
 @validateRpc()
 export class HomeAssistantUserImpl
   extends WorkerEntrypoint<Env, HomeAssistantUserImplProps>
@@ -624,7 +637,7 @@ export class HomeAssistantUserImpl
       const segments = parsed.pathname.split("/").filter(Boolean);
       if (segments[0] === "_resource" && segments.length >= 3) {
         const kind = segments[1];
-        const id = decodeURIComponent(segments.slice(2).join("/"));
+        const id = decodeUrlSegment(segments.slice(2).join("/"), url);
         // Build props fresh in each case with `resourceKind` set explicitly, so adding a new
         // granularity later cannot silently fall through into a default value.
         switch (kind) {

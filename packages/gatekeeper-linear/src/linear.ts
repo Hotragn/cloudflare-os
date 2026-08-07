@@ -675,6 +675,19 @@ type GatekeeperUserImplProps = {
   userObjectId: string;
 };
 
+// Percent-decodes one segment of a caller-supplied resource URL.
+//
+// `decodeURIComponent` throws `URIError` on a malformed escape -- a bare `%`, or `%zz`. Left
+// unguarded that surfaces as an opaque internal error instead of a message naming the problem with
+// the URL, which is the one thing the caller can act on.
+function decodeUrlSegment(segment: string, url: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new Error(`Invalid percent-encoding in Linear URL: ${url}`);
+  }
+}
+
 @validateRpc()
 export class GatekeeperUserImpl extends WorkerEntrypoint<Env, GatekeeperUserImplProps>
     implements GatekeeperUser {
@@ -748,11 +761,11 @@ export class GatekeeperUserImpl extends WorkerEntrypoint<Env, GatekeeperUserImpl
 
     if (segments[1] === "team" && segments[2]) {
       props.resourceKind = "team";
-      props.teamKeyOrId = decodeURIComponent(segments[2]);
+      props.teamKeyOrId = decodeUrlSegment(segments[2], url);
       resource = TEAM_RESOURCE;
     } else if (segments[1] === "issue" && segments[2]) {
       props.resourceKind = "issue";
-      props.issueRef = decodeURIComponent(segments[2]);
+      props.issueRef = decodeUrlSegment(segments[2], url);
       resource = ISSUE_RESOURCE;
     }
 

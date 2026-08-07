@@ -372,10 +372,21 @@ const publicUrl = (webui: string | undefined, webBase: string): string => {
 
 // v2 webui links look like "/spaces/ENG/pages/123/Title"; derive the space key from them so we
 // don't need an extra lookup (v2 content carries spaceId, not the human key).
+//
+// Undefined for a link this cannot read, including one whose percent-escapes are malformed --
+// `decodeURIComponent` throws `URIError` on a bare `%`, and this string comes from the Confluence
+// API rather than from us. Undefined is the answer that keeps callers safe: `getContent()` compares
+// the result against the binding's own space key, which is always a non-empty string, so a link
+// that cannot be read fails that comparison and is refused rather than admitted.
 export function spaceKeyFromWebui(webui: string | undefined): string | undefined {
   if (!webui) return undefined;
   const m = webui.match(/\/spaces\/([^/]+)/);
-  return m ? decodeURIComponent(m[1]) : undefined;
+  if (!m) return undefined;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return undefined;
+  }
 }
 
 const userRef = (accountId: string | undefined): ConfluenceUser | null =>
