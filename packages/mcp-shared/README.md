@@ -41,7 +41,10 @@ does so through a named hook (`staticToken`, `mintAccount`), not a private copy.
 | `util` | Hex encoding, host extraction, binding-name slugs; no policy |
 | `types.d.ts` | Base types prepended to every generated per-server `.d.ts` |
 
-Nothing outside `tools.ts` reads a tool's `annotations`.
+Nothing outside `tools.ts` reads a tool's `annotations`, and nothing outside it composes the text of
+an approval-queue entry. Both are the same rule: a server's own words become something a user reads
+or a policy acts on in one file, where the sanitizing is, rather than wherever a caller happened to
+need a string.
 
 ## Trust tiers
 

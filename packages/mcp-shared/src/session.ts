@@ -11,7 +11,10 @@ import type { ActionDescription, ActionKind, ApprovalQueue }
 import type { McpClient } from "./client.js";
 import type { WithClientOptions } from "./connection.js";
 import { isWholeEndpoint, type ToolScope } from "./scope.js";
-import { describeCall, toCallResult, toolInfo, type ClassifiedTool } from "./tools.js";
+import {
+  describeActionResult, describeCall, describeListTools, toCallResult, toolInfo,
+  type ClassifiedTool,
+} from "./tools.js";
 import type { McpCallResult, McpToolInfo } from "./types";
 
 // A queued tool call, awaiting a decision. Persisted by the host in its own storage; the session
@@ -77,12 +80,10 @@ export class McpSessionBase extends RpcTarget {
 
   async listTools(): Promise<McpToolInfo[]> {
     const tools = await this.#host.tools();
-    await this.#queue.authorizeObservation({
-      title: `${this.#host.serverName}: list tools`,
-      description:
-        `Read the tool catalog of the MCP server **${this.#host.serverName}** ` +
-        `(\`${this.#host.endpoint}\`).`,
-    });
+    await this.#queue.authorizeObservation(describeListTools({
+      serverName: this.#host.serverName,
+      endpoint: this.#host.endpoint,
+    }));
     return tools.map(toolInfo);
   }
 
@@ -183,12 +184,10 @@ export class McpSessionBase extends RpcTarget {
           ?? { status: "ok" as const, content: [], text: "", isError: false };
         // The result was produced while the Gadget was not looking, so it becomes an observation at
         // the moment it is handed over rather than when the call was applied.
-        await this.#queue.authorizeObservation({
-          title: `${host.serverName}: result of ${stored.toolName}`,
-          description:
-            `Read the response from the approved call to \`${stored.toolName}\` on ` +
-            `**${host.serverName}**.`,
-        });
+        await this.#queue.authorizeObservation(describeActionResult({
+          serverName: host.serverName,
+          toolName: stored.toolName,
+        }));
         return result;
       }
     }
