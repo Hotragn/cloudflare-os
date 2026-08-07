@@ -263,6 +263,63 @@ describe("webFetch document conversion", () => {
   });
 });
 
+describe("webFetch timeout", () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    globalThis.fetch = originalFetch;
+  });
+
+  // A response whose head arrives at once and whose body then stops: one chunk, never closed.
+  // The stream errors when the request's signal aborts, which is what a real `fetch` does, and is
+  // the only reason the read can ever finish.
+  function mockStalledBody() {
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("<html>"));
+          init?.signal?.addEventListener("abort", () => {
+            controller.error(Object.assign(new Error("The operation was aborted."), {
+              name: "AbortError",
+            }));
+          });
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "text/plain" } });
+    }) as unknown as typeof globalThis.fetch;
+  }
+
+  it("gives up on a response whose body never finishes", async () => {
+    // `fetch` resolves on the response head, so a timeout cleared at that point bounds only the
+    // time to first byte. An origin that answers instantly and then trickles held the agent's turn
+    // open with no deadline at all -- and the byte cap could not end it either, since a stream
+    // that sends nothing never reaches a limit expressed in bytes.
+    mockStalledBody();
+
+    const pending = webFetch(makeEnv(), { url: "https://example.com/", raw: true });
+    const settled = expect(pending).rejects.toThrow(/timed out/i);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await settled;
+  });
+
+  it("does not fire for a response that completes", async () => {
+    // The deadline must bound a stalled transfer without cutting short a healthy one.
+    globalThis.fetch = vi.fn(async () =>
+      new Response("done", { status: 200, headers: { "content-type": "text/plain" } }),
+    ) as unknown as typeof globalThis.fetch;
+
+    const result = await webFetch(makeEnv(), { url: "https://example.com/", raw: true });
+    expect(result.body).toBe("done");
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+});
+
 describe("formatWebFetchResult", () => {
   it("emits YAML frontmatter followed by the body", () => {
     const out = formatWebFetchResult({
