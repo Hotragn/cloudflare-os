@@ -18,6 +18,20 @@ describe("spaceKeyFromWebui", () => {
     expect(spaceKeyFromWebui("/pages/123")).toBeUndefined();
     expect(spaceKeyFromWebui(undefined)).toBeUndefined();
   });
+
+  it("decodes an escaped space key", () => {
+    expect(spaceKeyFromWebui("/spaces/R%26D/pages/123/Title")).toBe("R&D");
+  });
+
+  it("returns undefined for a malformed escape rather than throwing URIError", () => {
+    // The link comes from the Confluence API, not from us, so a `%` it never meant as an escape
+    // must not become an exception from a converter documented as pure. Undefined is also the
+    // answer that keeps `getContent()` safe: it compares this against the binding's own space key,
+    // so a link that cannot be read is refused rather than admitted.
+    for (const webui of ["/spaces/%/pages/123", "/spaces/%zz/pages/123", "/spaces/%E0%A4/x"]) {
+      expect(spaceKeyFromWebui(webui)).toBeUndefined();
+    }
+  });
 });
 
 describe("cursorFromNext", () => {

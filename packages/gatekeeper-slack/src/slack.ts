@@ -523,6 +523,19 @@ type SlackUserImplProps = {
   userObjectId: string;
 };
 
+// Percent-decodes one segment of a caller-supplied resource URL.
+//
+// `decodeURIComponent` throws `URIError` on a malformed escape -- a bare `%`, or `%zz`. Left
+// unguarded that surfaces as an opaque internal error instead of a message naming the problem with
+// the URL, which is the one thing the caller can act on.
+function decodeUrlSegment(segment: string, url: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new Error(`Invalid percent-encoding in Slack URL: ${url}`);
+  }
+}
+
 @validateRpc()
 export class SlackUserImpl extends WorkerEntrypoint<Env, SlackUserImplProps>
                            implements GatekeeperUser {
@@ -584,7 +597,7 @@ export class SlackUserImpl extends WorkerEntrypoint<Env, SlackUserImplProps>
       if (conversationId) {
         let props: SlackConversationGatekeeperImplProps = {
           userObjectId: this.ctx.props.userObjectId,
-          conversationId: decodeURIComponent(conversationId),
+          conversationId: decodeUrlSegment(conversationId, url),
         };
         return {
           class: this.ctx.exports.SlackConversationGatekeeperImpl({ props }),
