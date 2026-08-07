@@ -245,3 +245,37 @@ export function describeCall(args: {
     description,
   };
 }
+
+// Renders the observation recorded when a Gadget reads an endpoint's tool catalog.
+//
+// Lives here rather than at the call site for the same reason `describeCall` does: the server name
+// and the endpoint are both chosen by the far side, and a prompt assembled by template
+// interpolation somewhere else is a prompt those values can write part of. Keeping every
+// approval-queue description in this file is what makes "server text is sanitized" a property of
+// the trust boundary instead of a convention each caller has to remember.
+export function describeListTools(
+  args: { serverName: string; endpoint: string },
+): { title: string; description: string } {
+  return {
+    title: `${plainInline(args.serverName)}: list tools`,
+    description:
+      `Read the tool catalog of the MCP server **${plainInline(args.serverName)}** ` +
+      `(${codeSpan(args.endpoint)}).`,
+  };
+}
+
+// Renders the observation recorded when a Gadget collects the result of an approved call.
+//
+// The tool name is as server-controlled as anything else in the catalog -- `listTools` requires
+// only that it be a non-empty string -- and it is reproduced here after the call has already run,
+// in the transcript the user reads to judge whether it was reasonable.
+export function describeActionResult(
+  args: { serverName: string; toolName: string },
+): { title: string; description: string } {
+  return {
+    title: `${plainInline(args.serverName)}: result of ${plainInline(args.toolName)}`,
+    description:
+      `Read the response from the approved call to ${codeSpan(args.toolName)} on ` +
+      `**${plainInline(args.serverName)}**.`,
+  };
+}
