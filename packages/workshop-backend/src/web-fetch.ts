@@ -269,11 +269,20 @@ export async function webFetch(
   );
 
   const abortController = new AbortController();
+  // Armed across the body read, not just the headers. `fetch` resolves as soon as the response
+  // head arrives, so disarming here would leave `readBodyCapped` with no deadline of its own: an
+  // origin that answers instantly and then trickles -- or simply stops -- holds the agent's turn
+  // open indefinitely. The byte cap is no help, because a stream that sends nothing never reaches
+  // it. Aborting the signal errors the response body stream, so the same deadline covers both.
   const timeoutId = setTimeout(() => abortController.abort(), FETCH_TIMEOUT_MS);
 
-  let response: Response;
+  let status: number;
+  let finalUrl: URL;
+  let contentType: string;
+  let bytes: Uint8Array;
+  let truncated: boolean;
   try {
-    response = await fetch(parsed.toString(), {
+    const response = await fetch(parsed.toString(), {
       method: "GET",
       redirect: "follow",
       headers: {
@@ -282,6 +291,28 @@ export async function webFetch(
       },
       signal: abortController.signal,
     });
+
+    status = response.status;
+    // `response.url` is set by the runtime to the final URL after any redirects. Fall back
+    // to the original URL if it happens to be empty.
+    finalUrl = response.url ? new URL(response.url) : parsed;
+    contentType = response.headers.get("content-type") ?? "";
+
+    // Respect the Content-Signal header (https://contentsignals.org/). If the site
+    // explicitly sets `ai-input=no`, we must not feed its content to the AI agent.
+    if (contentSignalDenies(response, "ai-input")) {
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Ignore.
+      }
+      throw new Error(
+        `The site at ${finalUrl} sets Content-Signal: ai-input=no, indicating that ` +
+          `it does not permit its content to be used as AI input.`,
+      );
+    }
+
+    ({ bytes, truncated } = await readBodyCapped(response, maxBytes));
   } catch (err) {
     if (
       err instanceof Error &&
@@ -291,29 +322,10 @@ export async function webFetch(
     }
     throw err;
   } finally {
+    // Only the transfer is on this clock. Markdown conversion below is a Workers AI binding call,
+    // not a request to the origin, and has its own timeout.
     clearTimeout(timeoutId);
   }
-
-  // `response.url` is set by the runtime to the final URL after any redirects. Fall back
-  // to the original URL if it happens to be empty.
-  const finalUrl = response.url ? new URL(response.url) : parsed;
-  const contentType = response.headers.get("content-type") ?? "";
-
-  // Respect the Content-Signal header (https://contentsignals.org/). If the site
-  // explicitly sets `ai-input=no`, we must not feed its content to the AI agent.
-  if (contentSignalDenies(response, "ai-input")) {
-    try {
-      await response.body?.cancel();
-    } catch {
-      // Ignore.
-    }
-    throw new Error(
-      `The site at ${finalUrl} sets Content-Signal: ai-input=no, indicating that ` +
-        `it does not permit its content to be used as AI input.`,
-    );
-  }
-
-  const { bytes, truncated } = await readBodyCapped(response, maxBytes);
 
   let body: string;
   if (input.raw) {
@@ -324,7 +336,7 @@ export async function webFetch(
   }
 
   return {
-    status: response.status,
+    status,
     finalUrl: finalUrl.toString(),
     contentType,
     body,
